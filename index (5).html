@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Royal Chess Arena</title>
+<style>
+:root{--gold:#d4a937;--ink:#0b1110;--panel:rgba(12,20,19,.9);--text:#f2ead6;--muted:#a9b8b3}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--ink);color:var(--text);font-family:Georgia,serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+#top{position:fixed;top:0;left:0;right:0;padding:calc(env(safe-area-inset-top,0px) + 8px) 14px 14px;pointer-events:none;background:linear-gradient(#0b1110e6,transparent)}
+#status{font-size:18px;letter-spacing:.04em;color:var(--gold)}
+#note{font-size:13px;color:var(--muted);min-height:16px}
+#cap{font-size:20px;letter-spacing:2px;min-height:26px}
+#bar{position:fixed;left:0;right:0;bottom:0;padding:10px 10px calc(env(safe-area-inset-bottom,0px) + 10px);display:flex;gap:6px;flex-wrap:wrap;justify-content:center;background:linear-gradient(transparent,#0b1110ee)}
+button,select,input{font:inherit;color:var(--text);background:#1a2826;border:1px solid #3f5a55;border-radius:8px;padding:10px 12px;min-height:44px}
+button{cursor:pointer}
+button.primary{background:var(--gold);color:#1a1405;border-color:var(--gold);font-weight:bold}
+#moves{position:fixed;right:12px;top:80px;width:180px;max-height:55vh;overflow:auto;background:var(--panel);border:1px solid #2c403c;border-radius:10px;padding:10px;font-size:14px;line-height:1.6;display:none}
+@media(min-width:820px){#moves{display:block}}
+.overlay{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(5,9,8,.75);padding:16px;z-index:5}
+.overlay[hidden]{display:none}
+.card{width:min(440px,100%);background:var(--panel);border:1px solid var(--gold);border-radius:14px;padding:22px;max-height:92vh;overflow:auto}
+h1{margin:0;font-size:24px;letter-spacing:.14em;color:var(--gold);text-align:center}
+.sub{margin:4px 0 16px;text-align:center;color:var(--muted);font-size:13px}
+.col{display:flex;flex-direction:column;gap:10px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+.sect{margin-top:14px;padding-top:14px;border-top:1px solid #2c403c}
+label{font-size:13px;color:var(--muted);display:block;margin-bottom:4px}
+.code{font-size:30px;letter-spacing:.3em;text-align:center;color:var(--gold);margin:8px 0}
+small{color:var(--muted)}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="top"><div id="status">Royal Chess Arena</div><div id="note"></div><div id="cap"></div></div>
+<div id="moves"></div>
+<div id="bar">
+  <button id="bMenu">Menu</button><button id="bUndo">Undo</button><button id="bFlip">Flip view</button><button id="bResign">Resign</button><button id="bSound">Sound: on</button>
+</div>
+
+<div id="menu" class="overlay"><div class="card">
+  <h1>ROYAL CHESS ARENA</h1><p class="sub">Gold vs Black</p>
+  <div class="col">
+    <button class="primary" data-act="ai">Play vs Computer</button>
+    <button class="primary" data-act="local">Two Players (same device)</button>
+    <button class="primary" data-act="online">Play with a Friend (online)</button>
+  </div>
+  <div id="p-ai" class="sect" hidden>
+    <div class="row">
+      <div><label for="level">Difficulty</label><select id="level"><option value="beginner">Beginner</option><option value="easy">Easy</option><option value="medium" selected>Medium</option><option value="hard">Hard</option></select></div>
+      <div><label for="side">You play</label><select id="side"><option value="w">Gold (first)</option><option value="b">Black</option><option value="r">Random</option></select></div>
+    </div>
+    <p style="margin:12px 0 0"><button class="primary" id="startAI" style="width:100%">Start game</button></p>
+  </div>
+  <div id="p-online" class="sect" hidden>
+    <button id="mkRoom" style="width:100%">Create a room (you play Gold)</button>
+    <div id="roomInfo" hidden>
+      <div class="code" id="roomCode"></div>
+      <button id="copyLink" style="width:100%">Copy invite link</button>
+      <small id="roomHint"></small>
+    </div>
+    <div class="row" style="margin-top:12px">
+      <input id="joinCode" placeholder="Friend's room code" maxlength="5" autocapitalize="characters" style="text-transform:uppercase">
+      <button id="joinBtn">Join</button>
+    </div>
+    <small id="netMsg"></small>
+    <p><small>Tip: create the room on one phone, then open the link or type the code on the OTHER phone.</small></p>
+  </div>
+  <p class="sub" style="margin-top:16px"><button id="closeMenu" style="display:none">Back to game</button></p>
+</div></div>
+
+<div id="promo" class="overlay" hidden><div class="card"><h1 style="font-size:18px">Promote pawn to</h1>
+  <div class="row" style="margin-top:14px"><button data-p="q">Queen</button><button data-p="r">Rook</button><button data-p="b">Bishop</button><button data-p="n">Knight</button></div></div></div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+'use strict';
+/* chess.js decides every legal move; the 3D scene only displays it. */
+const $ = (id) => document.getElementById(id);
+const FILES = 'abcdefgh';
+const reduceMotion = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const pos = (sq) => ({ x: FILES.indexOf(sq[0]) - 3.5, z: 4.5 - parseInt(sq[1], 10) }); // White side at +z
+const GLYPH = { w: { p:'♙', n:'♘', b:'♗', r:'♖', q:'♕', k:'♔' }, b: { p:'♟', n:'♞', b:'♝', r:'♜', q:'♛', k:'♚' } };
+
+/* ===== THEME: change these hex colours to restyle ===== */
+const THEME = { gold: 0xe2b43c, goldAccent: 0xfff0c0, black: 0x24242c, blackAccent: 0xd4a937,
+                light: 0x78948d, dark: 0x2f4c47, frame: 0x3b2314 };
+
+/* ---------- renderer / camera ---------- */
+const canvas = $('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.05;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x0b1110);
+scene.fog = new THREE.Fog(0x0b1110, 35, 80);
+const camera = new THREE.PerspectiveCamera(40, 1, 0.1, 150);
+const controls = new THREE.OrbitControls(camera, canvas);
+controls.enableDamping = true; controls.enablePan = false;
+controls.maxPolarAngle = Math.PI * 0.47;
+controls.target.set(0, 0, 0.3);
+let viewSide = 'w';
+function fitDistance() {            // distance so the whole board fills the screen
+  const asp = camera.aspect;
+  camera.fov = asp < 0.8 ? 50 : 38; camera.updateProjectionMatrix();
+  const vf = camera.fov * Math.PI / 180, hf = 2 * Math.atan(Math.tan(vf / 2) * asp);
+  const d = Math.max(4.9 / Math.tan(hf / 2), 5.6 / Math.tan(vf / 2));
+  controls.minDistance = Math.max(7, d * 0.55); controls.maxDistance = d * 1.5;
+  return d;
+}
+function setCameraSide(side) {
+  viewSide = side;
+  const d = fitDistance(), el = 62 * Math.PI / 180, s = side === 'b' ? -1 : 1;
+  camera.position.set(0, d * Math.sin(el), d * Math.cos(el) * s + 0.3);
+  controls.autoRotate = false; controls.update();
+}
+function resize() {
+  const w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h, false); camera.aspect = w / h;
+  const d = fitDistance();
+  camera.position.sub(controls.target).setLength(d).add(controls.target);
+}
+window.addEventListener('resize', resize);
+
+/* ---------- lights ---------- */
+scene.add(new THREE.HemisphereLight(0xfff4e0, 0x1a2a28, 0.75));
+const key = new THREE.DirectionalLight(0xfff0d8, 1.0);
+key.position.set(5, 14, 7); key.castShadow = true; key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 1, far: 35 });
+key.shadow.bias = -0.0004; scene.add(key);
+const fill = new THREE.DirectionalLight(0xcfe6ff, 0.45); fill.position.set(-6, 9, -8); scene.add(fill); // lights the Black side too
+
+/* ---------- materials ---------- */
+const M = (o) => new THREE.MeshStandardMaterial(o);
+const matW = M({ color: THEME.gold, roughness: 0.32, metalness: 0.4 });
+const matB = M({ color: THEME.black, roughness: 0.3, metalness: 0.35 });
+const accW = M({ color: THEME.goldAccent, roughness: 0.3, metalness: 0.3 });
+const accB = M({ color: THEME.blackAccent, roughness: 0.3, metalness: 0.5 });
+const matGold = M({ color: 0xc9a24b, roughness: 0.3, metalness: 0.5 });
+const matLight = M({ color: THEME.light, roughness: 0.45, metalness: 0.05 });
+const matDark = M({ color: THEME.dark, roughness: 0.45, metalness: 0.05 });
+const matFrame = M({ color: THEME.frame, roughness: 0.55, metalness: 0.05 });
+
+/* ---------- hall + board ---------- */
+function mesh(geo, mat, x, y, z, shadow = true) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z);
+  m.castShadow = shadow; m.receiveShadow = true; scene.add(m); return m;
+}
+const floor = mesh(new THREE.PlaneGeometry(120, 120), M({ color: 0x131d1b, roughness: 0.4, metalness: 0.1 }), 0, -1.6, 0, false);
+floor.rotation.x = -Math.PI / 2;
+mesh(new THREE.CylinderGeometry(1.6, 2.2, 1, 32), matFrame, 0, -1.1, 0);
+mesh(new THREE.BoxGeometry(9.4, 0.5, 9.4), matFrame, 0, -0.35, 0);
+const squareMeshes = [];
+for (let r = 1; r <= 8; r++) for (let f = 0; f < 8; f++) {
+  const sq = FILES[f] + r, p = pos(sq);
+  const dark = (f + r) % 2 === 0;           // a1 is dark, as on a real board
+  const m = mesh(new THREE.BoxGeometry(0.995, 0.1, 0.995), dark ? matDark : matLight, p.x, -0.05, p.z, false);
+  m.userData.sq = sq; squareMeshes.push(m);
+}
+for (const [w, d, x, z] of [[8.1, 0.05, 0, 4.03], [8.1, 0.05, 0, -4.03], [0.05, 8.1, 4.03, 0], [0.05, 8.1, -4.03, 0]])
+  mesh(new THREE.BoxGeometry(w, 0.03, d), matGold, x, 0.005, z, false);
+function label(t, x, z) {   // a-h / 1-8 so nobody gets confused
+  const c = document.createElement('canvas'); c.width = c.height = 64;
+  const g = c.getContext('2d'); g.fillStyle = '#e8c766'; g.font = 'bold 44px Georgia';
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(t, 32, 34);
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(c), transparent: true, depthWrite: false }));
+  s.position.set(x, 0.1, z); s.scale.set(0.5, 0.5, 1); s.raycast = () => {}; scene.add(s);
+}
+for (let i = 0; i < 8; i++) for (const k of [-1, 1]) {
+  label(FILES[i], i - 3.5, 4.4 * k); label(String(i + 1), 4.4 * k, 3.5 - i);
+}
+
+/* ---------- highlights ---------- */
+const hlGroup = new THREE.Group(); scene.add(hlGroup);
+const hm = (c, o) => new THREE.MeshBasicMaterial({ color: c, transparent: true, opacity: o, depthWrite: false, side: THREE.DoubleSide });
+const hlMat = { sel: hm(0xffd45c, .6), last: hm(0xffd45c, .3), check: hm(0xe03a30, .7), move: hm(0xfff3b0, .95), cap: hm(0xff5a44, .95) };
+const hlGeo = { plane: new THREE.PlaneGeometry(.94, .94), dot: new THREE.CircleGeometry(.17, 24), ring: new THREE.RingGeometry(.36, .46, 32) };
+function addHL(sq, type) {
+  const m = new THREE.Mesh(type === 'move' ? hlGeo.dot : type === 'cap' ? hlGeo.ring : hlGeo.plane, hlMat[type]);
+  m.rotation.x = -Math.PI / 2; const p = pos(sq); m.position.set(p.x, 0.012, p.z);
+  m.raycast = () => {}; m.renderOrder = 2; hlGroup.add(m);
+}
+
+/* ---------- pieces ---------- */
+let knightTemplate = null;
+function lathe(profile, mat) {
+  const m = new THREE.Mesh(new THREE.LatheGeometry(profile.map((p) => new THREE.Vector2(p[0], p[1])), 44), mat);
+  m.castShadow = m.receiveShadow = true; return m;
+}
+function part(geo, mat, x, y, z, sx = 1, sy = 1, sz = 1) {
+  const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.scale.set(sx, sy, sz);
+  m.castShadow = m.receiveShadow = true; return m;
+}
+const BASE = [[0, 0], [0.4, 0], [0.42, 0.05], [0.4, 0.12], [0.3, 0.18]];
+function makePiece(type, color) {
+  const mat = color === 'w' ? matW : matB, acc = color === 'w' ? accW : accB, g = new THREE.Group();
+  const ball = (r) => new THREE.SphereGeometry(r, 24, 16), box = (x, y, z) => new THREE.BoxGeometry(x, y, z);
+  const ring = (y) => { const t = part(new THREE.TorusGeometry(0.29, 0.03, 8, 28), acc, 0, y, 0); t.rotation.x = Math.PI / 2; return t; };
+  if (type === 'p') {
+    g.add(lathe([...BASE, [0.2, 0.26], [0.14, 0.44], [0.15, 0.5], [0.24, 0.54], [0.24, 0.58], [0.13, 0.63], [0, 0.64]], mat));
+    g.add(part(ball(0.2), mat, 0, 0.8, 0));
+  } else if (type === 'r') {
+    g.add(lathe([...BASE, [0.25, 0.3], [0.22, 0.8], [0.3, 0.86], [0.34, 0.9], [0.34, 1.0], [0, 1.0]], mat));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2, m = part(box(0.13, 0.15, 0.13), mat, Math.cos(a) * 0.27, 1.07, Math.sin(a) * 0.27);
+      m.rotation.y = -a; g.add(m);
+    }
+  } else if (type === 'b') {
+    g.add(lathe([...BASE, [0.2, 0.3], [0.14, 0.7], [0.2, 0.76], [0.2, 0.8], [0.13, 0.86], [0, 0.88]], mat));
+    g.add(part(ball(0.2), mat, 0, 1.06, 0, 1, 1.4, 1)); g.add(part(ball(0.06), acc, 0, 1.4, 0));
+  } else if (type === 'q') {
+    g.add(lathe([...BASE, [0.22, 0.3], [0.15, 0.9], [0.28, 0.98], [0.3, 1.05], [0.2, 1.12], [0.3, 1.22], [0.36, 1.36], [0, 1.36]], mat));
+    for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; g.add(part(ball(0.05), acc, Math.cos(a) * 0.33, 1.4, Math.sin(a) * 0.33)); }
+    g.add(part(ball(0.09), acc, 0, 1.5, 0)); g.add(ring(1.08));
+  } else if (type === 'k') {
+    g.add(lathe([...BASE, [0.22, 0.3], [0.15, 1.0], [0.28, 1.08], [0.3, 1.14], [0.2, 1.2], [0.28, 1.32], [0.3, 1.44], [0, 1.44]], mat));
+    g.add(part(box(0.1, 0.42, 0.1), acc, 0, 1.68, 0)); g.add(part(box(0.32, 0.1, 0.1), acc, 0, 1.72, 0)); g.add(ring(1.1));
+  } else if (type === 'n') {
+    if (knightTemplate) {
+      const k = knightTemplate.clone(true);
+      k.traverse((o) => { if (o.isMesh) { o.material = mat; o.castShadow = o.receiveShadow = true; } });
+      k.rotation.y = color === 'w' ? Math.PI : 0; g.add(k);
+    } else {
+      g.add(lathe([...BASE, [0.28, 0.26], [0, 0.27]], mat));
+      const s = new THREE.Shape();
+      s.moveTo(-0.24, 0); s.lineTo(0.26, 0); s.lineTo(0.25, 0.22); s.lineTo(0.33, 0.42); s.lineTo(0.56, 0.58);
+      s.lineTo(0.54, 0.7); s.lineTo(0.38, 0.78); s.lineTo(0.3, 0.98); s.lineTo(0.18, 0.84); s.lineTo(0.02, 0.92);
+      s.lineTo(-0.18, 0.55); s.lineTo(-0.27, 0.2); s.closePath();
+      const eg = new THREE.ExtrudeGeometry(s, { depth: 0.2, bevelEnabled: true, bevelThickness: 0.05, bevelSize: 0.04, bevelSegments: 3 });
+      eg.translate(0, 0, -0.1);
+      const head = new THREE.Mesh(eg, mat); head.position.y = 0.24; head.castShadow = head.receiveShadow = true;
+      head.rotation.y = color === 'w' ? Math.PI / 2 : -Math.PI / 2; g.add(head);
+    }
+  }
+  g.scale.setScalar(1.08);
+  return g;
+}
+
+/* ---------- piece bookkeeping + animation ---------- */
+let pieces = {};
+const anims = [], idleCbs = [];
+const busy = () => anims.length > 0;
+const whenIdle = (fn) => idleCbs.push(fn);
+function addAnim(dur, upd, done) { anims.push({ t0: performance.now(), dur: reduceMotion ? dur * 0.25 : dur, upd, done }); }
+function flush() { while (anims.length) { const a = anims.shift(); a.upd(1); if (a.done) a.done(); } } // finish animations instantly
+function placePiece(type, color, sq) {
+  const g = makePiece(type, color), p = pos(sq);
+  g.position.set(p.x, 0, p.z); g.userData = { sq, type, color };
+  scene.add(g); pieces[sq] = g; return g;
+}
+function rebuildPieces() {
+  flush();
+  Object.values(pieces).forEach((g) => scene.remove(g)); pieces = {};
+  const b = game.board();
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) if (b[r][c]) placePiece(b[r][c].type, b[r][c].color, FILES[c] + (8 - r));
+}
+function slide(g, to, lift, done) {
+  const from = g.position.clone();
+  addAnim(430, (p) => {
+    const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    g.position.set(from.x + (to.x - from.x) * e, Math.sin(Math.PI * e) * lift, from.z + (to.z - from.z) * e);
+  }, () => { g.position.set(to.x, 0, to.z); if (done) done(); });
+}
+function fadeOut(g) { addAnim(380, (p) => { g.scale.setScalar(Math.max(0.001, 1 - p)); g.position.y = -p * 0.3; }, () => scene.remove(g)); }
+function animateMove(m) {
+  const mover = pieces[m.from]; delete pieces[m.from];
+  if (m.captured) {
+    const capSq = m.flags.includes('e') ? m.to[0] + m.from[1] : m.to;   // en passant victim sits beside
+    const victim = pieces[capSq]; delete pieces[capSq]; if (victim) fadeOut(victim);
+  }
+  if (m.flags.includes('k') || m.flags.includes('q')) {
+    const rank = m.from[1], king = m.flags.includes('k'), rf = (king ? 'h' : 'a') + rank, rt = (king ? 'f' : 'd') + rank, rook = pieces[rf];
+    if (rook) { delete pieces[rf]; pieces[rt] = rook; rook.userData.sq = rt; slide(rook, pos(rt), 0.25); }
+  }
+  if (!mover) return;
+  mover.userData.sq = m.to; pieces[m.to] = mover;
+  slide(mover, pos(m.to), m.piece === 'n' ? 0.9 : 0.5, () => {
+    if (m.promotion && pieces[m.to] === mover) { scene.remove(mover); placePiece(m.promotion, m.color, m.to); }
+  });
+}
+
+/* ---------- game state ---------- */
+let game = new Chess();
+let mode = 'local', humanColor = 'w', aiLevel = 'medium', myColor = 'w', netRole = null, awaiting = false;
+let selected = null, targets = [], lastMove = null, thinking = false, resigned = null;
+const isOver = () => game.game_over() || !!resigned;
+const canControl = (c) => mode === 'local' || (mode === 'ai' && c === humanColor) || (mode === 'online' && c === myColor);
+function kingSquare(color) {
+  const b = game.board();
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) { const p = b[r][c]; if (p && p.type === 'k' && p.color === color) return FILES[c] + (8 - r); }
+  return null;
+}
+function refreshHighlights() {
+  hlGroup.clear();
+  if (lastMove) { addHL(lastMove.from, 'last'); addHL(lastMove.to, 'last'); }
+  if (game.in_check() && !resigned) { const k = kingSquare(game.turn()); if (k) addHL(k, 'check'); }
+  if (selected) {
+    addHL(selected, 'sel'); const seen = new Set();
+    for (const t of targets) { if (seen.has(t.to)) continue; seen.add(t.to); addHL(t.to, t.captured ? 'cap' : 'move'); }
+  }
+}
+function updateHUD() {
+  const t = game.turn(), name = (c) => (c === 'w' ? 'Gold' : 'Black');
+  let s;
+  if (resigned) s = `${name(resigned)} resigned — ${name(resigned === 'w' ? 'b' : 'w')} wins`;
+  else if (game.in_checkmate()) s = `Checkmate — ${name(t === 'w' ? 'b' : 'w')} wins`;
+  else if (game.in_stalemate()) s = 'Draw — stalemate';
+  else if (game.insufficient_material()) s = 'Draw — insufficient material';
+  else if (game.in_threefold_repetition()) s = 'Draw — threefold repetition';
+  else if (game.in_draw()) s = 'Draw — fifty-move rule';
+  else s = `${name(t)} to move` + (game.in_check() ? ' — check!' : '') + (mode === 'online' ? (t === myColor ? ' (your turn)' : ' (waiting)') : '');
+  $('status').textContent = s;
+  const hist = game.history({ verbose: true });
+  const byW = hist.filter((m) => m.captured && m.color === 'w').map((m) => GLYPH.b[m.captured]).join('');
+  const byB = hist.filter((m) => m.captured && m.color === 'b').map((m) => GLYPH.w[m.captured]).join('');
+  $('cap').textContent = byW + (byW && byB ? '   ' : '') + byB;
+  const sans = game.history(); let html = '';
+  for (let i = 0; i < sans.length; i += 2) html += `${i / 2 + 1}. ${sans[i]} ${sans[i + 1] || ''}<br>`;
+  $('moves').innerHTML = html; $('moves').scrollTop = 1e6;
+}
+const setNote = (t) => { $('note').textContent = t || ''; };
+
+/* ---------- sound ---------- */
+let audioCtx = null, muted = false;
+function tone(freq, dur, type = 'triangle', vol = 0.07, delay = 0) {
+  if (muted) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime + delay, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type; o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + dur);
+  } catch (e) {}
+}
+function sfx(m) {
+  if (game.in_checkmate()) [392, 494, 587, 784].forEach((f, i) => tone(f, 0.5, 'triangle', 0.08, i * 0.14));
+  else if (game.in_check()) tone(660, 0.22, 'sine', 0.09);
+  else if (m.captured) { tone(120, 0.16, 'square', 0.06); tone(240, 0.1, 'triangle', 0.06, 0.03); }
+  else tone(190, 0.09, 'triangle', 0.08);
+}
+
+/* ---------- making moves ---------- */
+function commitMove(m) {
+  lastMove = { from: m.from, to: m.to }; selected = null; targets = []; awaiting = false;
+  animateMove(m); refreshHighlights(); updateHUD(); sfx(m);
+  if (isOver()) { if (game.in_checkmate() && !reduceMotion) { controls.autoRotate = true; controls.autoRotateSpeed = 1.2; } return; }
+  whenIdle(maybeAI);
+}
+function submitMove(from, to, promotion) {
+  if (mode === 'online' && netRole === 'guest') {          // the host validates, then echoes the move back
+    awaiting = true; selected = null; targets = []; refreshHighlights();
+    send({ t: 'move', from, to, promotion }); return;
+  }
+  const m = game.move({ from, to, promotion });
+  if (!m) return;
+  if (mode === 'online') send({ t: 'move', from, to, promotion });
+  commitMove(m);
+}
+function askPromotion() {
+  return new Promise((resolve) => {
+    $('promo').hidden = false;
+    const handler = (e) => {
+      const b = e.target.closest('button[data-p]'); if (!b) return;
+      $('promo').removeEventListener('click', handler); $('promo').hidden = true; resolve(b.dataset.p);
+    };
+    $('promo').addEventListener('click', handler);
+  });
+}
+async function onTap(sq) {
+  if (busy() || isOver() || thinking || awaiting || !$('menu').hidden || !$('promo').hidden) return;
+  if (selected) {
+    const hit = targets.find((t) => t.to === sq);
+    if (hit) {
+      const from = selected;
+      if (hit.promotion) { const pc = await askPromotion(); submitMove(from, sq, pc); } else submitMove(from, sq);
+      return;
+    }
+  }
+  const p = game.get(sq);
+  if (p && p.color === game.turn() && canControl(p.color)) { selected = sq; targets = game.moves({ square: sq, verbose: true }); }
+  else { selected = null; targets = []; }
+  refreshHighlights();
+}
+
+/* ---------- computer opponent ---------- */
+const VAL = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+let deadline = 0, aborted = false;
+function evaluate() {
+  const b = game.board(), me = game.turn(); let s = 0;
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const p = b[r][c]; if (!p) continue;
+    let v = VAL[p.type];
+    if (p.type === 'p' || p.type === 'n' || p.type === 'b') v += ((3.5 - Math.abs(c - 3.5)) + (3.5 - Math.abs(r - 3.5))) * 4;
+    s += p.color === me ? v : -v;
+  }
+  return s;
+}
+const order = (a, b) => (b.captured ? VAL[b.captured] * 10 - VAL[b.piece] : 0) - (a.captured ? VAL[a.captured] * 10 - VAL[a.piece] : 0);
+function search(depth, alpha, beta) {
+  if (Date.now() > deadline) { aborted = true; return 0; }
+  if (depth === 0) return evaluate();
+  const ms = game.moves({ verbose: true });
+  if (!ms.length) return game.in_check() ? -99000 - depth : 0;
+  ms.sort(order);
+  for (const m of ms) {
+    game.move({ from: m.from, to: m.to, promotion: m.promotion });
+    const s = -search(depth - 1, -beta, -alpha); game.undo();
+    if (aborted) return 0;
+    if (s >= beta) return beta;
+    if (s > alpha) alpha = s;
+  }
+  return alpha;
+}
+function pickAiMove(level) {
+  const root = game.moves({ verbose: true });
+  if (level === 'beginner') return root[Math.floor(Math.random() * root.length)];
+  const cfg = { easy: { d: 1, noise: 140, ms: 1e9 }, medium: { d: 2, noise: 8, ms: 900 }, hard: { d: 4, noise: 0, ms: 2500 } }[level];
+  root.sort(order); let best = root[0]; deadline = Date.now() + cfg.ms; aborted = false;
+  for (let d = 1; d <= cfg.d; d++) {
+    let bestD = null, bestS = -Infinity;
+    for (const m of root) {
+      game.move({ from: m.from, to: m.to, promotion: m.promotion });
+      const s = -search(d - 1, -Infinity, Infinity) + Math.random() * cfg.noise; game.undo();
+      if (aborted) break;
+      if (s > bestS) { bestS = s; bestD = m; }
+    }
+    if (aborted) break;
+    best = bestD;
+  }
+  deadline = Infinity; return best;
+}
+function maybeAI() {
+  if (mode !== 'ai' || isOver() || game.turn() === humanColor || thinking) return;
+  thinking = true; setNote('Computer is thinking…');
+  setTimeout(() => {
+    const m = pickAiMove(aiLevel); thinking = false; setNote('');
+    if (!m || mode !== 'ai') return;
+    const made = game.move({ from: m.from, to: m.to, promotion: m.promotion });
+    if (made) commitMove(made);
+  }, 250);
+}
+
+/* ---------- start / reset ---------- */
+function startGame(cfg) {
+  mode = cfg.mode; game = new Chess();
+  resigned = null; thinking = false; awaiting = false; selected = null; targets = []; lastMove = null;
+  humanColor = myColor = cfg.color || 'w';
+  rebuildPieces(); refreshHighlights(); updateHUD(); setNote('');
+  setCameraSide(mode === 'local' ? 'w' : humanColor);
+  $('bUndo').style.display = mode === 'online' ? 'none' : '';
+  $('menu').hidden = true; $('closeMenu').style.display = '';
+  if (mode === 'ai') whenIdle(maybeAI);
+}
+
+/* ---------- tap / click picking ---------- */
+const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(); let down = null;
+canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, t: performance.now() }; });
+canvas.addEventListener('pointerup', (e) => {
+  if (!down) return;
+  const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y), dt = performance.now() - down.t; down = null;
+  if (moved > 8 || dt > 600) return;
+  const r = canvas.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, camera);
+  for (const h of ray.intersectObjects([...squareMeshes, ...Object.values(pieces)], true)) {
+    let o = h.object; while (o && !o.userData.sq && o.parent) o = o.parent;
+    if (o && o.userData.sq) { onTap(o.userData.sq); return; }
+  }
+});
+
+/* ---------- online play (peer-to-peer, host runs the rules) ---------- */
+const RTC = { iceServers: [
+  { urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' },
+  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' }
+] };
+let peer = null, conn = null, joinTimer = null;
+const send = (o) => { if (conn && conn.open) conn.send(o); };
+function cleanupNet() { clearTimeout(joinTimer); try { if (conn) conn.close(); if (peer) peer.destroy(); } catch (e) {} conn = null; peer = null; netRole = null; }
+function randomCode() { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 5; i++) s += A[Math.floor(Math.random() * A.length)]; return s; }
+const inviteLink = (code) => location.href.split('#')[0] + '#join=' + code;
+const netMsg = (t) => { $('netMsg').textContent = t || ''; };
+
+function hostRoom(retry = 0) {
+  cleanupNet(); netMsg('Creating room…');
+  if (typeof Peer === 'undefined') return netMsg('Online library failed to load. Check your internet and reload.');
+  const code = randomCode(); peer = new Peer('rca-' + code, { config: RTC });
+  const me = peer;
+  me.on('open', () => {
+    netRole = 'host'; startGame({ mode: 'online', color: 'w' });
+    $('menu').hidden = false; $('roomCode').textContent = code; $('roomInfo').hidden = false;
+    $('roomInfo').dataset.link = inviteLink(code); netMsg('');
+    $('roomHint').textContent = 'Room ready. Send the code or link to your friend and keep this page open. You play Gold.';
+  });
+  me.on('connection', (c) => {
+    if (conn && conn.open) { c.close(); return; }
+    conn = c;
+    c.on('open', () => { $('menu').hidden = true; setNote('Friend connected. You are Gold (first move).'); send({ t: 'sync', sans: game.history() }); });
+    c.on('data', onNetData);
+    c.on('close', () => setNote('Friend disconnected. Your friend can rejoin with the same code.'));
+  });
+  me.on('disconnected', () => { try { if (peer === me && !me.destroyed) me.reconnect(); } catch (e) {} });   // keep the room alive
+  me.on('error', (e) => {
+    if (e.type === 'unavailable-id' && retry < 5) hostRoom(retry + 1);
+    else netMsg('Network error: ' + e.type + '. Try "Create a room" again.');
+  });
+}
+function joinRoom(code) {
+  code = (code || '').trim().toUpperCase();
+  if (code.length !== 5) return netMsg('Enter the 5-character room code.');
+  if (peer && netRole === 'host' && peer.id === 'rca-' + code) return netMsg('That is YOUR room. Send this code to your friend; they join from their own phone.');
+  cleanupNet();
+  if (typeof Peer === 'undefined') return netMsg('Online library failed to load. Check your internet and reload.');
+  netMsg('Connecting…'); const me = (peer = new Peer(undefined, { config: RTC }));
+  joinTimer = setTimeout(() => { if (!conn || !conn.open) netMsg('Could not connect. Ask your friend to create a fresh room and keep their page open, then try again.'); }, 15000);
+  me.on('open', () => {
+    const c = (conn = me.connect('rca-' + code, { reliable: true }));
+    c.on('open', () => { clearTimeout(joinTimer); netRole = 'guest'; startGame({ mode: 'online', color: 'b' }); setNote('Connected. You are Black — Gold moves first.'); });
+    c.on('data', onNetData);
+    c.on('close', () => setNote('Host disconnected.'));
+    c.on('error', () => netMsg('Connection error. Try again.'));
+  });
+  me.on('error', (e) => { clearTimeout(joinTimer); netMsg(e.type === 'peer-unavailable' ? 'Room not found. Check the code and make sure your friend\'s room page is still open.' : 'Network error: ' + e.type); });
+}
+function onNetData(d) {
+  if (!d || typeof d !== 'object') return;
+  if (d.t === 'sync') {
+    game = new Chess(); for (const s of d.sans || []) game.move(s);
+    const h = game.history({ verbose: true }), l = h[h.length - 1];
+    lastMove = l ? { from: l.from, to: l.to } : null; awaiting = false; selected = null; targets = [];
+    rebuildPieces(); refreshHighlights(); updateHUD();
+  } else if (d.t === 'move') {
+    if (netRole === 'host' && game.turn() !== 'b') { send({ t: 'sync', sans: game.history() }); return; }
+    const m = game.move({ from: d.from, to: d.to, promotion: d.promotion });
+    if (!m) { if (netRole === 'host') send({ t: 'sync', sans: game.history() }); return; }
+    if (netRole === 'host') send({ t: 'move', from: d.from, to: d.to, promotion: d.promotion });
+    commitMove(m);
+  } else if (d.t === 'resign') { resigned = netRole === 'host' ? 'b' : 'w'; updateHUD(); refreshHighlights(); }
+}
+
+/* ---------- buttons ---------- */
+document.querySelectorAll('#menu [data-act]').forEach((b) => b.addEventListener('click', () => {
+  const a = b.dataset.act;
+  if (a === 'local') { cleanupNet(); startGame({ mode: 'local' }); }
+  $('p-ai').hidden = a !== 'ai'; $('p-online').hidden = a !== 'online';
+}));
+$('startAI').addEventListener('click', () => {
+  cleanupNet(); aiLevel = $('level').value;
+  let c = $('side').value; if (c === 'r') c = Math.random() < 0.5 ? 'w' : 'b';
+  startGame({ mode: 'ai', color: c });
+});
+$('mkRoom').addEventListener('click', () => hostRoom());
+$('joinBtn').addEventListener('click', () => joinRoom($('joinCode').value));
+$('copyLink').addEventListener('click', () => {
+  const link = $('roomInfo').dataset.link;
+  if (navigator.clipboard) navigator.clipboard.writeText(link).then(() => { $('roomHint').textContent = 'Link copied! Send it to your friend.'; }, () => { $('roomHint').textContent = link; });
+  else $('roomHint').textContent = link;
+});
+$('bMenu').addEventListener('click', () => { $('menu').hidden = false; });
+$('closeMenu').addEventListener('click', () => { $('menu').hidden = true; });
+$('bFlip').addEventListener('click', () => setCameraSide(viewSide === 'w' ? 'b' : 'w'));
+$('bUndo').addEventListener('click', () => {
+  if (busy() || thinking || mode === 'online') return;
+  const n = mode === 'ai' ? (game.turn() === humanColor ? 2 : 1) : 1;
+  for (let i = 0; i < n; i++) game.undo();
+  resigned = null; selected = null; targets = [];
+  const h = game.history({ verbose: true }), l = h[h.length - 1];
+  lastMove = l ? { from: l.from, to: l.to } : null; controls.autoRotate = false;
+  rebuildPieces(); refreshHighlights(); updateHUD();
+  if (mode === 'ai') whenIdle(maybeAI);
+});
+$('bResign').addEventListener('click', () => {
+  if (isOver() || !confirm('Resign this game?')) return;
+  resigned = mode === 'local' ? game.turn() : (mode === 'ai' ? humanColor : myColor);
+  if (mode === 'online') send({ t: 'resign' });
+  updateHUD(); refreshHighlights();
+});
+$('bSound').addEventListener('click', () => { muted = !muted; $('bSound').textContent = 'Sound: ' + (muted ? 'off' : 'on'); });
+
+/* ---------- optional custom knight (knight.glb next to index.html) ---------- */
+if (/^https?:/.test(location.protocol) && THREE.GLTFLoader) {
+  new THREE.GLTFLoader().load('knight.glb', (gltf) => {
+    const root = gltf.scene, box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3());
+    root.scale.setScalar(1.15 / size.y); box.setFromObject(root);
+    const c = box.getCenter(new THREE.Vector3()); root.position.set(-c.x, -box.min.y, -c.z);
+    const holder = new THREE.Group(); holder.add(root); knightTemplate = holder;
+    rebuildPieces(); refreshHighlights(); setNote('Custom knight loaded.');
+  }, undefined, () => {});
+}
+
+/* ---------- main loop ---------- */
+function frame(now) {
+  requestAnimationFrame(frame);
+  for (let i = anims.length - 1; i >= 0; i--) {
+    const a = anims[i], p = Math.min(1, (now - a.t0) / a.dur); a.upd(p);
+    if (p >= 1) { anims.splice(i, 1); if (a.done) a.done(); }
+  }
+  if (!anims.length && idleCbs.length) idleCbs.splice(0).forEach((f) => f());
+  controls.update(); renderer.render(scene, camera);
+}
+resize(); setCameraSide('w');
+rebuildPieces(); refreshHighlights(); updateHUD();
+requestAnimationFrame(frame);
+
+// invite links look like  .../#join=ABCDE
+const hm2 = location.hash.match(/join=([A-Za-z0-9]{5})/);
+if (hm2) { $('p-online').hidden = false; $('joinCode').value = hm2[1].toUpperCase(); joinRoom(hm2[1]); }
+</script>
+</body>
+</html>
